@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:file_saver/file_saver.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:jimpitan/utils/custom_toast.dart';
 
 class CsvTemplateHelper {
@@ -19,19 +21,78 @@ class CsvTemplateHelper {
       final List<int> utf8Bytes = utf8.encode(csvContent);
       final Uint8List bytes = Uint8List.fromList(utf8Bytes);
 
-      await FileSaver.instance.saveFile(
-        name: 'template_import_warga',
-        bytes: bytes,
-        fileExtension: 'csv',
-        mimeType: MimeType.csv,
-      );
+      if (kIsWeb) {
+        await FileSaver.instance.saveFile(
+          name: 'template_import_warga',
+          bytes: bytes,
+          fileExtension: 'csv',
+          mimeType: MimeType.csv,
+        );
+        if (!context.mounted) return;
+        CustomToast.show(context, 'Template CSV berhasil diunduh.');
+        return;
+      }
 
+      // Di Android/iOS/Desktop: gunakan saveAs() agar muncul dialog File Manager (SAF)
+      // sehingga pengguna bisa langsung menyimpan ke folder Download / Dokumen.
+      try {
+        final String? savedPath = await FileSaver.instance.saveAs(
+          name: 'template_import_warga',
+          bytes: bytes,
+          fileExtension: 'csv',
+          mimeType: MimeType.csv,
+        );
+
+        if (!context.mounted) return;
+        if (savedPath != null && savedPath.isNotEmpty) {
+          CustomToast.show(context, 'Template CSV berhasil disimpan!');
+        } else {
+          CustomToast.show(context, 'Penyimpanan template dibatalkan.');
+        }
+        return;
+      } catch (e) {
+        debugPrint('saveAs gagal, mencoba fallback saveFile + OpenFilex: $e');
+      }
+
+      // Fallback 1: Simpan ke direktori aplikasi lalu buka langsung file-nya
+      try {
+        final String path = await FileSaver.instance.saveFile(
+          name: 'template_import_warga',
+          bytes: bytes,
+          fileExtension: 'csv',
+          mimeType: MimeType.csv,
+        );
+        if (path.isNotEmpty) {
+          await OpenFilex.open(path);
+          if (!context.mounted) return;
+          CustomToast.show(context, 'Template CSV disimpan & dibuka.');
+          return;
+        }
+      } catch (e) {
+        debugPrint('Fallback saveFile/OpenFilex gagal, mencoba browser: $e');
+      }
+
+      // Fallback 2: Unduh langsung lewat browser dari server tutorial
+      final Uri templateUri = Uri.parse(
+        'https://jimpitan-backend.appsbee.my.id/tutorial/download_template',
+      );
+      final bool launched = await launchUrl(
+        templateUri,
+        mode: LaunchMode.externalApplication,
+      );
       if (!context.mounted) return;
-      CustomToast.show(context, 'Template CSV sedang diunduh/dibuka...');
+      if (launched) {
+        CustomToast.show(context, 'Membuka unduhan template CSV di browser...');
+      } else {
+        CustomToast.show(
+          context,
+          'Gagal mengunduh template CSV.',
+          isError: true,
+        );
+      }
     } catch (e) {
       if (!context.mounted) return;
       CustomToast.show(context, 'Gagal mengunduh template: $e', isError: true);
     }
   }
 }
-

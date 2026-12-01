@@ -5,6 +5,7 @@ import 'package:jimpitan/pages/payment_success_receipt_page.dart';
 import 'package:jimpitan/pages/plan_selection_page.dart';
 import 'package:jimpitan/utils/api_service.dart';
 import 'package:jimpitan/utils/app_theme.dart';
+import 'package:jimpitan/utils/custom_toast.dart';
 import 'package:jimpitan/utils/date_helper.dart';
 
 class HelpSubscriptionStatusWidget extends StatefulWidget {
@@ -18,6 +19,7 @@ class HelpSubscriptionStatusWidget extends StatefulWidget {
 
 class _HelpSubscriptionStatusWidgetState extends State<HelpSubscriptionStatusWidget> {
   bool _isLoading = true;
+  bool _isCanceling = false;
   Map<String, dynamic>? _invoiceData;
   Map<String, dynamic>? _subscriptionData;
 
@@ -25,6 +27,56 @@ class _HelpSubscriptionStatusWidgetState extends State<HelpSubscriptionStatusWid
   void initState() {
     super.initState();
     _fetchStatus();
+  }
+
+  Future<void> _confirmCancelInvoice(String invoiceId) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          'Batalkan Pesanan?',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        content: const Text(
+          'Tagihan yang belum dibayar ini akan dibatalkan dan tampilan akan kembali ke status langganan semula. Anda tetap dapat memesan paket lagi kapan saja.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Kembali', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade600,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Ya, Batalkan'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true || !mounted) return;
+    setState(() => _isCanceling = true);
+    final ok = await ApiService.cancelInvoice(
+      invoiceId,
+      villageId: widget.villageId,
+    );
+    if (!mounted) return;
+    setState(() => _isCanceling = false);
+
+    if (ok) {
+      CustomToast.show(context, 'Pesanan tagihan berhasil dibatalkan.');
+      await _fetchStatus();
+    } else {
+      CustomToast.show(
+        context,
+        'Gagal membatalkan tagihan. Silakan coba lagi.',
+        isError: true,
+      );
+    }
   }
 
   Future<void> _fetchStatus() async {
@@ -75,8 +127,10 @@ class _HelpSubscriptionStatusWidgetState extends State<HelpSubscriptionStatusWid
       final dueDateStr = invoice['dueDate']?.toString() ?? '';
       final invoiceCode = DateHelper.formatInvoiceCode(invoiceId, invoice['createdAt']);
 
-      // 1. Jika sudah pilih paket tapi belum bayar -> GANTIKAN DENGAN INVOICE
-      if (status == 'UNPAID') {
+      // 1. Jika sudah pilih paket tapi belum bayar (dan belum melewati batas dueDate) -> GANTIKAN DENGAN INVOICE
+      final dueDateParsed = dueDateStr.isNotEmpty ? DateTime.tryParse(dueDateStr) : null;
+      final isInvoiceOverdue = dueDateParsed != null && dueDateParsed.isBefore(DateTime.now());
+      if (status == 'UNPAID' && !isInvoiceOverdue) {
         return Card(
           elevation: 4,
           margin: const EdgeInsets.only(bottom: 16),
@@ -197,6 +251,35 @@ class _HelpSubscriptionStatusWidgetState extends State<HelpSubscriptionStatusWid
                       ),
                       icon: const Icon(Icons.swap_horiz, size: 18),
                       label: const Text('Ganti / Pilih Ulang Paket Langganan', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    ),
+                    const SizedBox(height: 6),
+                    Center(
+                      child: TextButton.icon(
+                        onPressed: _isCanceling
+                            ? null
+                            : () => _confirmCancelInvoice(invoiceId),
+                        icon: _isCanceling
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : Icon(
+                                Icons.cancel_outlined,
+                                size: 16,
+                                color: Colors.red.shade600,
+                              ),
+                        label: Text(
+                          _isCanceling
+                              ? 'Membatalkan...'
+                              : 'Batalkan Pesanan Tagihan',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.red.shade600,
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),

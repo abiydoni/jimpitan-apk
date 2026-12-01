@@ -58,10 +58,24 @@ class _JadwalPageState extends State<JadwalPage> with RouteAware {
     _loadData();
   }
 
+  bool _isActiveResident(dynamic u) {
+    final status = (u['status'] ?? '').toString().trim().toUpperCase();
+    if (status != 'ACTIVE') return false;
+
+    final statusHidup =
+        (u['statusHidup'] ?? '').toString().trim().toLowerCase();
+    // Hanya tampilkan warga dengan statusHidup aktif/hidup/kosong.
+    // Otomatis mengecualikan: Meninggal, Pindah, Keluar, Tidak Aktif, Non Aktif, dll.
+    return statusHidup.isEmpty ||
+        statusHidup == 'aktif' ||
+        statusHidup == 'hidup';
+  }
+
   void _loadData() {
     setState(() {
-      _usersFuture = ApiService.getUsers(widget.villageId).then((users) => 
-          users.where((u) => u['status'] == 'ACTIVE').toList());
+      _usersFuture = ApiService.getUsers(widget.villageId).then(
+        (users) => users.where(_isActiveResident).toList(),
+      );
       _schedulesFuture = ApiService.getSchedules(widget.villageId);
     });
   }
@@ -69,7 +83,7 @@ class _JadwalPageState extends State<JadwalPage> with RouteAware {
   Future<void> _shareSchedulePdf() async {
     try {
       final usersSnap = await ApiService.getUsers(widget.villageId);
-      final activeUsers = usersSnap.where((u) => u['status'] == 'ACTIVE').toList();
+      final activeUsers = usersSnap.where(_isActiveResident).toList();
 
       final schedulesSnap = await ApiService.getSchedules(widget.villageId);
 

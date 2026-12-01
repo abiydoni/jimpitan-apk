@@ -1564,12 +1564,20 @@ class ApiService {
     }
   }
 
-  static Future<Map<String, dynamic>?> orderPlan(String villageId, int planId) async {
+  static Future<Map<String, dynamic>?> orderPlan(
+    String villageId,
+    int planId, {
+    String? invoiceId,
+  }) async {
     try {
+      final payload = <String, dynamic>{'planId': planId};
+      if (invoiceId != null && invoiceId.isNotEmpty) {
+        payload['invoiceId'] = invoiceId;
+      }
       final response = await _post(
         Uri.parse('$baseUrl/saas/village/$villageId/invoices/order'),
         headers: await _getHeaders(),
-        body: json.encode({'planId': planId}),
+        body: json.encode(payload),
       );
       if (response.statusCode == 200) {
         final data = json.decode(response.body);
@@ -1599,6 +1607,28 @@ class ApiService {
       return response.statusCode == 200;
     } catch (e) {
       debugPrint('Error uploading proof: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> cancelInvoice(String invoiceId, {String? villageId}) async {
+    try {
+      final payload = <String, dynamic>{};
+      if (villageId != null && villageId.isNotEmpty) {
+        payload['villageId'] = villageId;
+      }
+      final response = await _post(
+        Uri.parse('$baseUrl/saas/invoices/$invoiceId/cancel'),
+        headers: await _getHeaders(),
+        body: json.encode(payload),
+      );
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        return data['success'] == true;
+      }
+      return false;
+    } catch (e) {
+      debugPrint('Error canceling invoice: $e');
       return false;
     }
   }

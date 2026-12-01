@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -944,10 +945,12 @@ class _BillDetailPageState extends State<BillDetailPage> with RouteAware {
       }
     } else if (type == 'Harian') {
       final startMidnight = DateTime(start.year, start.month, start.day);
+      final todayMidnight = DateTime(now.year, now.month, now.day);
       // Hanya menghitung tanggal yang sudah lewat (kemarin dan sebelumnya), hari ini dan masa depan tidak dihitung
-      final yesterdayMidnight = DateTime(now.year, now.month, now.day).subtract(const Duration(days: 1));
-      
-      if (startMidnight.isAfter(yesterdayMidnight)) {
+      final yesterdayMidnight = todayMidnight.subtract(const Duration(days: 1));
+      final endOfCurrentMonth = DateTime(now.year, now.month + 1, 0);
+
+      if (startMidnight.isAfter(endOfCurrentMonth)) {
         return periods;
       }
 
@@ -958,7 +961,9 @@ class _BillDetailPageState extends State<BillDetailPage> with RouteAware {
           DateTime? e = _parseDate(ex['endDate']);
           if (s != null) {
             DateTime c = DateTime(s.year, s.month, s.day);
-            DateTime end = e != null ? DateTime(e.year, e.month, e.day) : yesterdayMidnight;
+            DateTime end = e != null
+                ? DateTime(e.year, e.month, e.day)
+                : endOfCurrentMonth;
             while (!c.isAfter(end)) {
               exemptedDates.add(DateFormat('yyyy-MM-dd').format(c));
               c = c.add(const Duration(days: 1));
@@ -977,70 +982,136 @@ class _BillDetailPageState extends State<BillDetailPage> with RouteAware {
       }
 
       Map<String, int> dailyPaid = {};
+      Set<String> explicitPaidDates = {};
       final history = _paymentHistory[tariff['id']] ?? [];
-      
+
       for (var h in history) {
-        final tsStr = h['timestamp'] ?? h['createdAt'];
-        if (tsStr != null) {
-           final t = DateTime.tryParse(tsStr.toString())?.toLocal();
-           if (t != null) {
-              final dStr = DateFormat('yyyy-MM-dd').format(t);
-              final amt = (h['amount'] as num?)?.toInt() ?? 0;
-              dailyPaid[dStr] = (dailyPaid[dStr] ?? 0) + amt;
-           }
+        final amt = (h['amount'] as num?)?.toInt() ?? 0;
+        final periodStr = h['period']?.toString() ?? '';
+
+        if (h['paidDates'] != null) {
+          List dates = [];
+          if (h['paidDates'] is List) {
+            dates = h['paidDates'] as List;
+          } else if (h['paidDates'] is String) {
+            try {
+              final decoded = jsonDecode(h['paidDates'].toString());
+              if (decoded is List) dates = decoded;
+            } catch (_) {}
+          }
+          for (var d in dates) {
+            final dStr = d.toString().trim();
+            if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(dStr)) {
+              explicitPaidDates.add(dStr);
+              dailyPaid[dStr] = (dailyPaid[dStr] ?? 0) + nominal;
+            }
+          }
+          continue;
+        }
+
+        if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(periodStr)) {
+          explicitPaidDates.add(periodStr);
+          dailyPaid[periodStr] = (dailyPaid[periodStr] ?? 0) + amt;
+          continue;
+        }
+
+        String? dStr;
+        final rawDate = h['date']?.toString() ?? '';
+        if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(rawDate)) {
+          dStr = rawDate;
+        } else {
+          final tsStr = h['timestamp'] ?? h['createdAt'];
+          if (tsStr != null) {
+            final t = DateTime.tryParse(tsStr.toString())?.toLocal();
+            if (t != null) {
+              dStr = DateFormat('yyyy-MM-dd').format(t);
+            }
+          }
+        }
+
+        if (dStr != null) {
+          dailyPaid[dStr] = (dailyPaid[dStr] ?? 0) + amt;
+          if (amt >= nominal && nominal > 0) {
+            explicitPaidDates.add(dStr);
+          }
         }
       }
 
       int totalAssignedFromScans = 0;
-      Set<String> validDateStrings = validDates.map((d) => DateFormat('yyyy-MM-dd').format(d)).toSet();
-      
+      Set<String> validDateStrings =
+          validDates.map((d) => DateFormat('yyyy-MM-dd').format(d)).toSet();
+
       for (var dStr in dailyPaid.keys.toList()) {
-         if (validDateStrings.contains(dStr)) {
-            int amt = dailyPaid[dStr]!;
-            int applied = amt >= nominal ? nominal : amt;
-            dailyPaid[dStr] = applied;
-            totalAssignedFromScans += applied;
-         } else {
-            dailyPaid[dStr] = 0;
-         }
+        if (validDateStrings.contains(dStr)) {
+          int amt = dailyPaid[dStr]!;
+          int applied = amt >= nominal ? nominal : amt;
+          dailyPaid[dStr] = applied;
+          totalAssignedFromScans += applied;
+        } else {
+          dailyPaid[dStr] = 0;
+        }
       }
 
       int remainingPool = totalPaid - totalAssignedFromScans;
       if (remainingPool < 0) remainingPool = 0;
 
       for (var date in validDates) {
-         final dStr = DateFormat('yyyy-MM-dd').format(date);
-         int currentPaid = dailyPaid[dStr] ?? 0;
-         if (currentPaid < nominal && remainingPool > 0) {
-            int needed = nominal - currentPaid;
-            int applied = remainingPool >= needed ? needed : remainingPool;
-            dailyPaid[dStr] = currentPaid + applied;
-            remainingPool -= applied;
-         }
+        final dStr = DateFormat('yyyy-MM-dd').format(date);
+        int currentPaid = dailyPaid[dStr] ?? 0;
+        if (currentPaid < nominal && remainingPool > 0) {
+          int needed = nominal - currentPaid;
+          int applied = remainingPool >= needed ? needed : remainingPool;
+          dailyPaid[dStr] = currentPaid + applied;
+          remainingPool -= applied;
+        }
       }
 
       Map<String, Map<String, dynamic>> monthlyData = {};
-      
+
       for (var date in validDates) {
         final dStr = DateFormat('yyyy-MM-dd').format(date);
-        final monthKey = '${date.year}-${date.month.toString().padLeft(2, '0')}';
+        final monthKey =
+            '${date.year}-${date.month.toString().padLeft(2, '0')}';
         if (!monthlyData.containsKey(monthKey)) {
           monthlyData[monthKey] = {
-             'date': DateTime(date.year, date.month),
-             'amount': 0,
-             'paid': 0,
-             'unpaidDates': <int>[],
+            'date': DateTime(date.year, date.month),
+            'amount': 0,
+            'paid': 0,
+            'unpaidDates': <int>[],
+            'paidCount': 0,
+            'validCount': 0,
           };
         }
-        
-        monthlyData[monthKey]!['amount'] = (monthlyData[monthKey]!['amount'] as int) + nominal;
-        
+
+        monthlyData[monthKey]!['amount'] =
+            (monthlyData[monthKey]!['amount'] as int) + nominal;
+        monthlyData[monthKey]!['validCount'] =
+            (monthlyData[monthKey]!['validCount'] as int) + 1;
+
         int paidForDay = dailyPaid[dStr] ?? 0;
-        monthlyData[monthKey]!['paid'] = (monthlyData[monthKey]!['paid'] as int) + paidForDay;
-        
+        monthlyData[monthKey]!['paid'] =
+            (monthlyData[monthKey]!['paid'] as int) + paidForDay;
+
         if (paidForDay < nominal) {
-           (monthlyData[monthKey]!['unpaidDates'] as List<int>).add(date.day);
+          (monthlyData[monthKey]!['unpaidDates'] as List<int>).add(date.day);
+        } else {
+          monthlyData[monthKey]!['paidCount'] =
+              (monthlyData[monthKey]!['paidCount'] as int) + 1;
         }
+      }
+
+      // Pastikan bulan berjalan selalu ada di daftar agar bisa ditampilkan bersama bulan yang masih berhutang
+      final currentMonthKey =
+          '${now.year}-${now.month.toString().padLeft(2, '0')}';
+      if (!monthlyData.containsKey(currentMonthKey)) {
+        monthlyData[currentMonthKey] = {
+          'date': DateTime(now.year, now.month),
+          'amount': 0,
+          'paid': 0,
+          'unpaidDates': <int>[],
+          'paidCount': 0,
+          'validCount': 0,
+        };
       }
 
       final sortedKeys = monthlyData.keys.toList()..sort();
@@ -1048,49 +1119,33 @@ class _BillDetailPageState extends State<BillDetailPage> with RouteAware {
         final data = monthlyData[key]!;
         final date = data['date'] as DateTime;
         final unpaidDays = data['unpaidDates'] as List<int>;
-        
+        final daysInMonth = DateTime(date.year, date.month + 1, 0).day;
+        final isCurrentMonth =
+            date.year == now.year && date.month == now.month;
+
         String label = '${_monthName(date.month)} ${date.year}';
-        if (unpaidDays.isNotEmpty) {
-           String daysStr = _formatDayRanges(unpaidDays);
-           label += ' (Tgl $daysStr)';
-        }
-        
+
         periods.add({
           'label': label,
           'amount': data['amount'],
           'paid': data['paid'],
           'date': date,
+          'isHarian': true,
+          'isCurrentMonth': isCurrentMonth,
+          'daysInMonth': daysInMonth,
+          'nominal': nominal,
+          'startMidnight': startMidnight,
+          'yesterdayMidnight': yesterdayMidnight,
+          'exemptedDates': exemptedDates,
+          'dailyPaid': dailyPaid,
+          'explicitPaidDates': explicitPaidDates,
+          'paidCount': data['paidCount'] as int,
+          'unpaidCount': unpaidDays.length,
+          'validCount': data['validCount'] as int,
         });
       }
     }
     return periods;
-  }
-
-  String _formatDayRanges(List<int> days) {
-    if (days.isEmpty) return '';
-    List<String> ranges = [];
-    int start = days[0];
-    int prev = days[0];
-    
-    for (int i = 1; i < days.length; i++) {
-      if (days[i] == prev + 1) {
-        prev = days[i];
-      } else {
-        if (start == prev) {
-          ranges.add('$start');
-        } else {
-          ranges.add('$start-$prev');
-        }
-        start = days[i];
-        prev = days[i];
-      }
-    }
-    if (start == prev) {
-      ranges.add('$start');
-    } else {
-      ranges.add('$start-$prev');
-    }
-    return ranges.join(', ');
   }
 
   String _monthName(int month) {
@@ -1364,20 +1419,30 @@ class _BillDetailPageState extends State<BillDetailPage> with RouteAware {
     int totalPaid,
     Map<String, dynamic> tariff,
   ) {
-    final unpaidPeriods = _getUnpaidPeriods(type, nominal, totalPaid, tariff);
-    // Only show periods that are NOT fully paid
-    final unpaid = unpaidPeriods
+    final allPeriods = _getUnpaidPeriods(type, nominal, totalPaid, tariff);
+    // Untuk Harian: tampilkan bulan yang masih ada hutang + bulan berjalan
+    // Untuk Bulanan/Tahunan: hanya tampilkan periode yang belum lunas
+    final displayed = allPeriods.where((p) {
+      final hasDebt = (p['amount'] as int) - (p['paid'] as int) > 0;
+      final isCurrentMonth = p['isCurrentMonth'] == true;
+      return type == 'Harian' ? (hasDebt || isCurrentMonth) : hasDebt;
+    }).toList();
+    if (displayed.isEmpty) return const SizedBox.shrink();
+
+    final debtPeriodCount = displayed
         .where((p) => (p['amount'] as int) - (p['paid'] as int) > 0)
-        .toList();
-    if (unpaid.isEmpty) return const SizedBox.shrink();
+        .length;
+    final bool hasAnyDebt = debtPeriodCount > 0;
 
     return Theme(
       data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
       child: Container(
         decoration: BoxDecoration(
-          color: Colors.red.shade50,
+          color: hasAnyDebt ? Colors.red.shade50 : Colors.green.shade50,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.red.shade100),
+          border: Border.all(
+            color: hasAnyDebt ? Colors.red.shade100 : Colors.green.shade200,
+          ),
         ),
         child: ExpansionTile(
           tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
@@ -1387,64 +1452,318 @@ class _BillDetailPageState extends State<BillDetailPage> with RouteAware {
             bottom: 10,
           ),
           leading: Icon(
-            Icons.warning_amber_rounded,
-            color: Colors.red.shade400,
+            hasAnyDebt
+                ? Icons.warning_amber_rounded
+                : Icons.calendar_month_rounded,
+            color: hasAnyDebt ? Colors.red.shade400 : Colors.green.shade600,
             size: 20,
           ),
           title: Text(
-            '${unpaid.length} periode belum lunas',
+            hasAnyDebt
+                ? '$debtPeriodCount periode belum lunas'
+                : 'Rincian jimpitan bulan berjalan',
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.bold,
-              color: Colors.red.shade700,
+              color: hasAnyDebt ? Colors.red.shade700 : Colors.green.shade800,
             ),
           ),
           subtitle: Text(
-            'Ketuk untuk lihat detail',
-            style: TextStyle(fontSize: 11, color: Colors.red.shade400),
+            hasAnyDebt
+                ? 'Ketuk untuk lihat detail'
+                : 'Bulan sebelumnya lunas • Ketuk untuk lihat tanggal',
+            style: TextStyle(
+              fontSize: 11,
+              color: hasAnyDebt ? Colors.red.shade400 : Colors.green.shade600,
+            ),
           ),
-          iconColor: Colors.red.shade400,
-          collapsedIconColor: Colors.red.shade300,
-          children: unpaid.map((p) {
-            final bill = p['amount'] as int;
-            final paid = p['paid'] as int;
-            final sisa = bill - paid;
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
+          iconColor: hasAnyDebt ? Colors.red.shade400 : Colors.green.shade600,
+          collapsedIconColor:
+              hasAnyDebt ? Colors.red.shade300 : Colors.green.shade400,
+          children: [
+            if (type == 'Harian') ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8, top: 2),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: [
+                    _buildDateLegendItem(
+                      Colors.green.shade100,
+                      Colors.green.shade400,
+                      Colors.green.shade900,
+                      'Sudah bayar',
+                    ),
+                    _buildDateLegendItem(
+                      Colors.red.shade50,
+                      Colors.red.shade300,
+                      Colors.red.shade700,
+                      'Belum bayar',
+                    ),
+                    _buildDateLegendItem(
+                      Colors.grey.shade100,
+                      Colors.grey.shade300,
+                      Colors.grey.shade500,
+                      'Di luar periode',
+                    ),
+                  ],
+                ),
+              ),
+              ...displayed.map((p) => _buildHarianMonthDateGrid(p)),
+            ] else
+              ...displayed.map((p) {
+                final bill = p['amount'] as int;
+                final paid = p['paid'] as int;
+                final sisa = bill - paid;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Icon(
-                        Icons.radio_button_unchecked,
-                        size: 12,
-                        color: Colors.red.shade300,
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.radio_button_unchecked,
+                              size: 12,
+                              color: Colors.red.shade300,
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                p['label'],
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.red.shade800,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        p['label'],
+                        _formatCurrency(sisa),
                         style: TextStyle(
                           fontSize: 12,
-                          color: Colors.red.shade800,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.red.shade700,
                         ),
                       ),
                     ],
                   ),
-                  Text(
-                    _formatCurrency(sisa),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDateLegendItem(
+    Color bgColor,
+    Color borderColor,
+    Color textColor,
+    String label,
+  ) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 11,
+          height: 11,
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(3),
+            border: Border.all(color: borderColor, width: 1),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 10,
+            color: textColor,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHarianMonthDateGrid(Map<String, dynamic> p) {
+    final bill = p['amount'] as int;
+    final paid = p['paid'] as int;
+    final sisa = bill - paid;
+    final hasDebt = sisa > 0;
+    final isCurrentMonth = p['isCurrentMonth'] == true;
+    final monthDate = p['date'] as DateTime;
+    final daysInMonth = p['daysInMonth'] as int;
+    final nominal = p['nominal'] as int;
+    final startMidnight = p['startMidnight'] as DateTime;
+    final yesterdayMidnight = p['yesterdayMidnight'] as DateTime;
+    final exemptedDates = p['exemptedDates'] as Set<String>;
+    final dailyPaid = p['dailyPaid'] as Map<String, int>;
+    final explicitPaidDates = p['explicitPaidDates'] as Set<String>;
+    final unpaidCount = p['unpaidCount'] as int;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: hasDebt ? Colors.red.shade100 : Colors.green.shade200,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.calendar_month_rounded,
+                      size: 15,
+                      color:
+                          hasDebt ? Colors.red.shade600 : Colors.green.shade600,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        p['label'],
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                          color: hasDebt
+                              ? Colors.red.shade800
+                              : Colors.green.shade800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: hasDebt
+                            ? Colors.red.shade50
+                            : Colors.green.shade50,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        hasDebt
+                            ? '$unpaidCount blm bayar'
+                            : (isCurrentMonth ? 'Bulan berjalan' : 'Lunas'),
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: hasDebt
+                              ? Colors.red.shade600
+                              : Colors.green.shade700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                hasDebt ? _formatCurrency(sisa) : 'Lunas',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: hasDebt ? Colors.red.shade700 : Colors.green.shade700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: List.generate(daysInMonth, (index) {
+              final day = index + 1;
+              final date = DateTime(monthDate.year, monthDate.month, day);
+              final dateStr = DateFormat('yyyy-MM-dd').format(date);
+              final dayLabel = day.toString().padLeft(2, '0');
+
+              final paidAmt = dailyPaid[dateStr] ?? 0;
+              final isExplicitPaid = explicitPaidDates.contains(dateStr);
+              final isBeforeStart = date.isBefore(startMidnight);
+              final isAfterYesterday = date.isAfter(yesterdayMidnight);
+              final isExempted = exemptedDates.contains(dateStr);
+
+              final bool isPaid =
+                  (nominal > 0 && paidAmt >= nominal) || isExplicitPaid;
+              final bool isPartial =
+                  !isPaid && paidAmt > 0 && !isBeforeStart && !isAfterYesterday;
+              final bool isOutOfRange =
+                  !isPaid && (isBeforeStart || isAfterYesterday || isExempted);
+
+              Color bgColor;
+              Color borderColor;
+              Color textColor;
+              String statusHint;
+
+              if (isPaid) {
+                bgColor = Colors.green.shade100;
+                borderColor = Colors.green.shade400;
+                textColor = Colors.green.shade900;
+                statusHint = 'Sudah bayar';
+              } else if (isPartial) {
+                bgColor = Colors.orange.shade100;
+                borderColor = Colors.orange.shade400;
+                textColor = Colors.orange.shade900;
+                statusHint = 'Bayar sebagian (${_formatCurrency(paidAmt)})';
+              } else if (isOutOfRange) {
+                bgColor = Colors.grey.shade100;
+                borderColor = Colors.grey.shade200;
+                textColor = Colors.grey.shade400;
+                statusHint = isExempted
+                    ? 'Bebas iuran'
+                    : (isBeforeStart ? 'Sebelum mulai' : 'Belum jatuh tempo');
+              } else {
+                bgColor = Colors.red.shade50;
+                borderColor = Colors.red.shade300;
+                textColor = Colors.red.shade700;
+                statusHint = 'Belum bayar';
+              }
+
+              return Tooltip(
+                message:
+                    '$dayLabel ${_monthName(monthDate.month)} ${monthDate.year} • $statusHint',
+                child: Container(
+                  width: 26,
+                  height: 22,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: bgColor,
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(color: borderColor, width: 1),
+                  ),
+                  child: Text(
+                    dayLabel,
                     style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.red.shade700,
+                      fontSize: 10.5,
+                      fontWeight:
+                          isOutOfRange ? FontWeight.w500 : FontWeight.bold,
+                      color: textColor,
+                      height: 1.0,
                     ),
                   ),
-                ],
-              ),
-            );
-          }).toList(),
-        ),
+                ),
+              );
+            }),
+          ),
+        ],
       ),
     );
   }

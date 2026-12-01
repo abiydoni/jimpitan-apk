@@ -38,11 +38,33 @@ class HelpPage extends StatelessWidget {
               final Uri tutorialUri = Uri.parse(
                 'https://jimpitan-backend.appsbee.my.id/tutorial',
               );
-              if (await canLaunchUrl(tutorialUri)) {
-                await launchUrl(
+              try {
+                bool launched = await launchUrl(
                   tutorialUri,
                   mode: LaunchMode.externalApplication,
                 );
+                if (!launched) {
+                  launched = await launchUrl(
+                    tutorialUri,
+                    mode: LaunchMode.platformDefault,
+                  );
+                }
+                if (!launched && context.mounted) {
+                  CustomToast.show(
+                    context,
+                    'Tidak dapat membuka browser untuk tutorial online.',
+                    isError: true,
+                  );
+                }
+              } catch (e) {
+                debugPrint('Error launching tutorial URL: $e');
+                if (context.mounted) {
+                  CustomToast.show(
+                    context,
+                    'Gagal membuka tutorial online.',
+                    isError: true,
+                  );
+                }
               }
             },
           ),
@@ -307,18 +329,32 @@ class HelpPage extends StatelessWidget {
                             final Uri webUrl = Uri.parse(
                               'https://play.google.com/store/apps/details?id=jimpitan.appsbee.my.id',
                             );
-                            if (await canLaunchUrl(marketUri)) {
-                              await launchUrl(
+                            try {
+                              bool launched = await launchUrl(
                                 marketUri,
                                 mode: LaunchMode.externalApplication,
                               );
-                            } else if (await canLaunchUrl(webUrl)) {
-                              await launchUrl(
-                                webUrl,
-                                mode: LaunchMode.externalApplication,
-                              );
-                            } else {
-                              debugPrint('Could not launch play store');
+                              if (!launched) {
+                                launched = await launchUrl(
+                                  webUrl,
+                                  mode: LaunchMode.externalApplication,
+                                );
+                              }
+                              if (!launched) {
+                                await launchUrl(
+                                  webUrl,
+                                  mode: LaunchMode.platformDefault,
+                                );
+                              }
+                            } catch (e) {
+                              try {
+                                await launchUrl(
+                                  webUrl,
+                                  mode: LaunchMode.externalApplication,
+                                );
+                              } catch (err) {
+                                debugPrint('Could not launch play store: $err');
+                              }
                             }
                           },
                           icon: const Icon(Icons.shop, size: 16),

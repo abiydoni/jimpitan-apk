@@ -1,24 +1,25 @@
-# Flutter
--keep class io.flutter.** { *; }
--keep class io.flutter.plugins.** { *; }
+# Flutter embedding & plugin entry points
+-keep class io.flutter.app.** { *; }
+-keep class io.flutter.plugin.** { *; }
+-keep class io.flutter.util.** { *; }
+-keep class io.flutter.view.** { *; }
+-keep class io.flutter.embedding.** { *; }
+-keep class io.flutter.plugins.GeneratedPluginRegistrant { *; }
 
-# Firebase
--keep class com.google.firebase.** { *; }
--keep class com.google.android.gms.** { *; }
+# Keep flutter_local_notifications (uses Gson reflection for scheduled/payload models)
+-keep class com.dexterous.flutterlocalnotifications.** { *; }
 
-# Google Sign In
--keep class com.google.android.gms.auth.** { *; }
-
-# Keep Package Certificate Signatures for Firebase Auth / Google Auth
--keep class android.content.pm.Signature { *; }
--keep class android.content.pm.SigningInfo { *; }
--keep class android.content.pm.PackageInfo { *; }
-
-# Keep model classes (jika ada)
+# Keep generic signatures & annotations for Gson / Firebase / reflection
+# Note: Firebase, Google Play Services, Google Sign-In, ML Kit, and CameraX
+# automatically bundle their own consumer ProGuard rules. Broad -keep rules on
+# com.google.firebase.** or com.google.android.gms.** are intentionally omitted
+# so R8 can shrink and obfuscate internal SDK DEX code (Google Play >= 25% target).
 -keepattributes Signature
 -keepattributes *Annotation*
+-keepattributes InnerClasses
+-keepattributes EnclosingMethod
 
-# Prevent stripping of methods/fields annotated with @Keep
+# Prevent stripping of classes/members annotated with @Keep
 -keep @androidx.annotation.Keep class * { *; }
 -keepclassmembers class * {
     @androidx.annotation.Keep *;

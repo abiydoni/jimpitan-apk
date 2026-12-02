@@ -1383,7 +1383,10 @@ class ApiService {
 
   static Future<bool> deleteSlide(String id) async {
     try {
-      final response = await _delete(Uri.parse('$baseUrl/master/slides/$id'));
+      final response = await _delete(
+        Uri.parse('$baseUrl/master/slides/$id'),
+        headers: await _getHeaders(),
+      );
       return response.statusCode == 200;
     } catch (e) {
       debugPrint('Error deleting slide: $e');

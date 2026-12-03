@@ -647,7 +647,17 @@ class _MonthlyCashflowChartState extends State<MonthlyCashflowChart> {
               children: List.generate(days.length, (i) {
                 final d = days[i];
                 final isSelected = i == _selectedDayIdx;
-                final barH = (d.amount / maxVal) * 86;
+                final ratio = maxVal > 0 ? (d.amount / maxVal).clamp(0.0, 1.0) : 0.0;
+                final barH = ratio * 86;
+                // Skala warna dinamis: pendapatan tertinggi paling gelap, semakin rendah semakin terang
+                final Color barColor = d.amount <= 0
+                    ? const Color(0xFFE2E8F0)
+                    : (Color.lerp(
+                          const Color(0xFFBAE6FD), // Paling rendah: biru muda terang
+                          const Color(0xFF0C4A6E), // Paling tinggi: biru tua gelap
+                          ratio,
+                        ) ??
+                        const Color(0xFF0284C7));
                 return GestureDetector(
                   onTap: () => setState(() => _selectedDayIdx = i),
                   behavior: HitTestBehavior.opaque,
@@ -664,7 +674,7 @@ class _MonthlyCashflowChartState extends State<MonthlyCashflowChart> {
                               fontSize: 9,
                               fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                               color: isSelected
-                                  ? const Color(0xFF0369A1)
+                                  ? const Color(0xFF0C4A6E)
                                   : const Color(0xFF64748B),
                             ),
                           ),
@@ -674,9 +684,22 @@ class _MonthlyCashflowChartState extends State<MonthlyCashflowChart> {
                           width: 18,
                           height: barH < 4 && d.amount > 0 ? 4 : barH,
                           decoration: BoxDecoration(
-                            color: isSelected
-                                ? const Color(0xFF0284C7)
-                                : const Color(0xFF38BDF8).withValues(alpha: 0.6),
+                            color: barColor,
+                            border: isSelected
+                                ? Border.all(
+                                    color: const Color(0xFF1E3A8A),
+                                    width: 1.6,
+                                  )
+                                : null,
+                            boxShadow: isSelected && d.amount > 0
+                                ? [
+                                    BoxShadow(
+                                      color: barColor.withValues(alpha: 0.45),
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ]
+                                : null,
                             borderRadius: const BorderRadius.vertical(top: Radius.circular(5)),
                           ),
                         ),

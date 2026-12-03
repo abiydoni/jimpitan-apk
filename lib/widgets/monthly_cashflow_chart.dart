@@ -17,7 +17,7 @@ class MonthlyCashflowChart extends StatefulWidget {
 
 class _MonthlyCashflowChartState extends State<MonthlyCashflowChart> {
   bool _loading = true;
-  int _activeTab = 0; // 0 = Kas Umum, 1 = Kas Khusus, 2 = Jimpitan per Hari
+  int _activeTab = 0; // 0 = Jimpitan per Hari, 1 = Kas Umum, 2 = Kas Khusus
 
   List<Map<String, dynamic>> _allJournals = [];
   List<Map<String, dynamic>> _allJimpitan = [];
@@ -257,7 +257,7 @@ class _MonthlyCashflowChartState extends State<MonthlyCashflowChart> {
           ),
           const SizedBox(height: 12),
 
-          // 3 Pilihan Tab: Kas Umum | Kas Khusus | Jimpitan/Hari
+          // 3 Pilihan Tab: Jimpitan/Hari | Kas Umum | Kas Khusus
           Container(
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
@@ -266,15 +266,15 @@ class _MonthlyCashflowChartState extends State<MonthlyCashflowChart> {
             ),
             child: Row(
               children: [
-                _buildTabButton(0, 'Kas Umum'),
-                _buildTabButton(1, 'Kas Khusus'),
-                _buildTabButton(2, 'Jimpitan/Hari'),
+                _buildTabButton(0, 'Jimpitan/Hari'),
+                _buildTabButton(1, 'Kas Umum'),
+                _buildTabButton(2, 'Kas Khusus'),
               ],
             ),
           ),
 
           // Filter per Tarif (hanya muncul di tab Kas Khusus)
-          if (_activeTab == 1 && _tariffs.isNotEmpty) ...[
+          if (_activeTab == 2 && _tariffs.isNotEmpty) ...[
             const SizedBox(height: 10),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -294,17 +294,17 @@ class _MonthlyCashflowChartState extends State<MonthlyCashflowChart> {
           const SizedBox(height: 12),
 
           if (_activeTab == 0)
+            _buildDailyJimpitanView(_buildDailyJimpitanBuckets(days: 14))
+          else if (_activeTab == 1)
             _buildMonthlyCashView(
               _buildMonthlyBuckets('UMUM'),
               subtitle: 'Kas Umum (6 Bulan)',
             )
-          else if (_activeTab == 1)
+          else
             _buildMonthlyCashView(
               _buildMonthlyBuckets('KHUSUS', tariffId: _selectedTariffId),
               subtitle: 'Kas Khusus (6 Bulan)',
-            )
-          else
-            _buildDailyJimpitanView(_buildDailyJimpitanBuckets(days: 14)),
+            ),
         ],
       ),
     );

@@ -44,6 +44,8 @@ import 'package:jimpitan/pages/exemptions_page.dart';
 import 'package:jimpitan/pages/chat_page.dart';
 import 'package:jimpitan/pages/inventory_page.dart';
 import 'package:jimpitan/pages/setor_jimpitan_page.dart';
+import 'package:jimpitan/pages/announcements_page.dart';
+import 'package:jimpitan/pages/emergency_page.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:jimpitan/utils/fcm_sdk.dart';
@@ -2105,6 +2107,28 @@ class _DashboardPageState extends State<DashboardPage>
                   ),
                 ),
               );
+            } else if (menu.id == 'announcements') {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => AnnouncementsPage(
+                    villageId: _currentVillageId!,
+                    permissions: perms,
+                    currentUserRoles: _currentUserRoles,
+                  ),
+                ),
+              );
+            } else if (menu.id == 'emergency') {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => EmergencyPage(
+                    villageId: _currentVillageId!,
+                    permissions: perms,
+                    currentUserRoles: _currentUserRoles,
+                  ),
+                ),
+              );
             } else {
               // Pindah tab secara mulus
               setState(() {
@@ -3813,6 +3837,34 @@ class _DashboardPageState extends State<DashboardPage>
               MaterialPageRoute(
                 builder: (context) =>
                     SetorJimpitanPage(villageId: _currentVillageId!),
+              ),
+            ).then((_) {
+              _fetchTotalUnreadCount();
+              _updateVillagesStream();
+            });
+          } else if (menu.id == 'announcements') {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => AnnouncementsPage(
+                  villageId: _currentVillageId!,
+                  permissions: perms,
+                  currentUserRoles: _currentUserRoles,
+                ),
+              ),
+            ).then((_) {
+              _fetchTotalUnreadCount();
+              _updateVillagesStream();
+            });
+          } else if (menu.id == 'emergency') {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => EmergencyPage(
+                  villageId: _currentVillageId!,
+                  permissions: perms,
+                  currentUserRoles: _currentUserRoles,
+                ),
               ),
             ).then((_) {
               _fetchTotalUnreadCount();

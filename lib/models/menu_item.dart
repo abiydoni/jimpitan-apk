@@ -131,6 +131,18 @@ final List<AppMenuItem> appMenus = [
     defaultRoles: ['SUPER_ADMIN', 'ADMIN_DESA', 'WARGA', 'PENGURUS_INVENTORY'],
   ),
   AppMenuItem(
+    id: 'announcements',
+    icon: Icons.campaign,
+    label: "Pengumuman RT",
+    defaultRoles: ['SUPER_ADMIN', 'ADMIN_DESA', 'WARGA'],
+  ),
+  AppMenuItem(
+    id: 'emergency',
+    icon: Icons.health_and_safety,
+    label: "Kontak Darurat",
+    defaultRoles: ['SUPER_ADMIN', 'ADMIN_DESA', 'WARGA'],
+  ),
+  AppMenuItem(
     id: 'iuran',
     icon: Icons.account_balance_wallet,
     label: "Iuran Warga",

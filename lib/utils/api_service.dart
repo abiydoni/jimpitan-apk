@@ -101,7 +101,9 @@ class ApiService {
 
   static Future<List<dynamic>> getMenus() async {
     try {
-      final response = await _get(Uri.parse('$baseUrl/master/menus'));
+      final response = await _get(
+        Uri.parse('$baseUrl/master/menus?v=1.11.0'),
+      );
       if (response.statusCode == 200) {
         final Map<String, dynamic> data = json.decode(response.body);
         if (data['success'] == true) {
@@ -1677,6 +1679,159 @@ class ApiService {
     } catch (e) {
       debugPrint('Error getting tax percentage: $e');
       return 10;
+    }
+  }
+
+  // ==========================================================
+  // PENGUMUMAN & AGENDA RT + KONTAK DARURAT (FASE 1)
+  // ==========================================================
+
+  static Future<List<dynamic>> getAnnouncements(String villageId) async {
+    try {
+      final response = await _get(
+        Uri.parse('$baseUrl/community/$villageId/announcements'),
+        headers: await _getHeaders(),
+      );
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data['success'] == true && data['data'] is List) {
+          return data['data'] as List<dynamic>;
+        }
+      }
+      return [];
+    } catch (e) {
+      debugPrint('Error getAnnouncements: $e');
+      return [];
+    }
+  }
+
+  static Future<bool> createAnnouncement(
+    String villageId,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final response = await _post(
+        Uri.parse('$baseUrl/community/$villageId/announcements'),
+        headers: await _getHeaders(),
+        body: json.encode(payload),
+      );
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      debugPrint('Error createAnnouncement: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> updateAnnouncement(
+    String id,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final response = await _put(
+        Uri.parse('$baseUrl/community/announcements/$id'),
+        headers: await _getHeaders(),
+        body: json.encode(payload),
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('Error updateAnnouncement: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> deleteAnnouncement(String id) async {
+    try {
+      final response = await _delete(
+        Uri.parse('$baseUrl/community/announcements/$id'),
+        headers: await _getHeaders(),
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('Error deleteAnnouncement: $e');
+      return false;
+    }
+  }
+
+  static Future<List<dynamic>> getEmergencyContacts(String villageId) async {
+    try {
+      final response = await _get(
+        Uri.parse('$baseUrl/community/$villageId/emergency-contacts'),
+        headers: await _getHeaders(),
+      );
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data['success'] == true && data['data'] is List) {
+          return data['data'] as List<dynamic>;
+        }
+      }
+      return [];
+    } catch (e) {
+      debugPrint('Error getEmergencyContacts: $e');
+      return [];
+    }
+  }
+
+  static Future<bool> createEmergencyContact(
+    String villageId,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final response = await _post(
+        Uri.parse('$baseUrl/community/$villageId/emergency-contacts'),
+        headers: await _getHeaders(),
+        body: json.encode(payload),
+      );
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      debugPrint('Error createEmergencyContact: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> updateEmergencyContact(
+    String id,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final response = await _put(
+        Uri.parse('$baseUrl/community/emergency-contacts/$id'),
+        headers: await _getHeaders(),
+        body: json.encode(payload),
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('Error updateEmergencyContact: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> deleteEmergencyContact(String id) async {
+    try {
+      final response = await _delete(
+        Uri.parse('$baseUrl/community/emergency-contacts/$id'),
+        headers: await _getHeaders(),
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('Error deleteEmergencyContact: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> sendEmergencyAlert(
+    String villageId,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final response = await _post(
+        Uri.parse('$baseUrl/community/$villageId/emergency-alert'),
+        headers: await _getHeaders(),
+        body: json.encode(payload),
+      );
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      debugPrint('Error sendEmergencyAlert: $e');
+      return false;
     }
   }
 }

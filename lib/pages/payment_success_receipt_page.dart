@@ -9,6 +9,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:jimpitan/pages/login_page.dart';
 import 'package:jimpitan/pages/payment_instruction_page.dart';
 import 'package:jimpitan/pages/plan_selection_page.dart';
+import 'package:jimpitan/utils/chat_receipt_helper.dart';
 
 class PaymentSuccessReceiptPage extends StatefulWidget {
   final String invoiceId;
@@ -425,6 +426,45 @@ class _PaymentSuccessReceiptPageState extends State<PaymentSuccessReceiptPage> {
                   _isChecking ? 'Mengecek Status...' : 'Cek Status Pembayaran',
                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () {
+                  final data = widget.invoiceData;
+                  final villageId = data?['villageId']?.toString() ?? '';
+                  if (villageId.isEmpty) {
+                    CustomToast.show(context, 'ID desa tidak ditemukan.', isError: true);
+                    return;
+                  }
+                  final planName = data?['planName']?.toString() ?? 'Paket Berlangganan';
+                  final durationMonths = _parseNum(data?['durationMonths'] ?? 1);
+                  final durationUnit = data?['durationUnit']?.toString() ?? 'MONTHLY';
+                  final durationLabel = (durationUnit == 'YEARS' || durationUnit == 'YEARLY')
+                      ? '${durationMonths ~/ 12} Tahun'
+                      : '$durationMonths Bulan';
+                  final msg = formatSubscriptionReceiptMessage(
+                    invoiceId: widget.invoiceId,
+                    planName: planName,
+                    totalAmount: widget.totalAmount,
+                    status: _currentStatus,
+                    durationLabel: durationLabel,
+                  );
+                  showSendReceiptToChatSheet(
+                    context: context,
+                    villageId: villageId,
+                    receiptMessage: msg,
+                    title: 'Kirim Nota ke Chat Jimpitan',
+                    allowPersonal: false,
+                  );
+                },
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  foregroundColor: Colors.teal.shade700,
+                  side: BorderSide(color: Colors.teal.shade400, width: 1.5),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                icon: const Icon(Icons.forum_outlined),
+                label: const Text('Kirim Nota ke Chat Grup Desa', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(

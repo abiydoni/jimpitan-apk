@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:jimpitan/utils/api_service.dart';
 import 'harian_checklist_view.dart';
 import 'package:jimpitan/utils/custom_toast.dart';
+import 'package:jimpitan/utils/chat_receipt_helper.dart';
 
 class DuesPaymentPage extends StatefulWidget {
   final String villageId;
@@ -437,6 +438,77 @@ class _DuesPaymentPageState extends State<DuesPaymentPage> {
     } catch (e) {
       if (mounted) {
         CustomToast.show(context, 'Gagal membuat PDF detail pembayaran: $e', isError: true);
+      }
+    }
+  }
+
+  Future<void> _sendReceiptToChat() async {
+    try {
+      EasyLoading.show(status: 'Menyiapkan struk...');
+      final allJournals = await ApiService.getDuesJournals(widget.villageId);
+      final journals = allJournals
+          .where(
+            (item) =>
+                item['tariffId'] == widget.tariffId &&
+                item['kkId'] == widget.kkId,
+          )
+          .toList();
+
+      final payments = journals.map((data) {
+        DateTime? ts;
+        if (data['timestamp'] is String) {
+          ts = DateTime.tryParse(data['timestamp'])?.toLocal();
+        }
+        final dateText = ts != null
+            ? DateFormat('dd MMM yyyy HH:mm').format(ts)
+            : '-';
+        return {
+          'label': data['description'] ?? 'Pembayaran',
+          'dateText': dateText,
+          'amount': (data['amount'] as num?)?.toInt() ?? 0,
+        };
+      }).toList();
+
+      final paidTotal = payments.fold<int>(
+        0,
+        (total, item) => total + ((item['amount'] as num?)?.toInt() ?? 0),
+      );
+      final amount = (widget.tariffData['amount'] as num?)?.toInt() ?? 0;
+      final remainingTotal = (amount - paidTotal).clamp(0, 999999999999);
+
+      final receiptText = formatDuesReceiptMessage(
+        residentName: widget.kkName,
+        tariffName: widget.tariffData['name']?.toString() ?? 'Tagihan',
+        tariffType: widget.tariffData['type']?.toString() ?? 'Bulanan',
+        totalAmount: amount,
+        paidTotal: paidTotal,
+        remainingTotal: remainingTotal,
+        payments: payments,
+        houseCode: widget.houseCode,
+      );
+
+      EasyLoading.dismiss();
+      if (!mounted) return;
+
+      await showSendReceiptToChatSheet(
+        context: context,
+        villageId: widget.villageId,
+        receiptMessage: receiptText,
+        title: 'Kirim Struk ke Chat Jimpitan',
+        targetKkId: widget.kkId,
+        targetKkNumber: widget.kkNumber,
+        targetHouseCode: widget.houseCode,
+        targetName: widget.kkName,
+        allowPersonal: true,
+      );
+    } catch (e) {
+      EasyLoading.dismiss();
+      if (mounted) {
+        CustomToast.show(
+          context,
+          'Gagal menyiapkan struk untuk Chat: $e',
+          isError: true,
+        );
       }
     }
   }
@@ -939,19 +1011,42 @@ class _DuesPaymentPageState extends State<DuesPaymentPage> {
                         ),
                       ),
                     ),
-                    InkWell(
-                      onTap: _sharePaymentDetailPdf,
-                      borderRadius: BorderRadius.circular(20),
-                      child: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          shape: BoxShape.circle,
+                    Tooltip(
+                      message: 'Kirim Struk ke Chat Jimpitan',
+                      child: InkWell(
+                        onTap: _sendReceiptToChat,
+                        borderRadius: BorderRadius.circular(20),
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.2),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.forum_outlined,
+                            color: Colors.white,
+                            size: 18,
+                          ),
                         ),
-                        child: const Icon(
-                          Icons.share_rounded,
-                          color: Colors.white,
-                          size: 18,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Tooltip(
+                      message: 'Bagikan PDF Detail Pembayaran',
+                      child: InkWell(
+                        onTap: _sharePaymentDetailPdf,
+                        borderRadius: BorderRadius.circular(20),
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.2),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.share_rounded,
+                            color: Colors.white,
+                            size: 18,
+                          ),
                         ),
                       ),
                     ),

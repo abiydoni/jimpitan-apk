@@ -1834,4 +1834,210 @@ class ApiService {
       return false;
     }
   }
+
+  // ==========================================================
+  // LAYANAN WARGA: LAPOR WARGA & SURAT PENGANTAR RT (FASE 2)
+  // ==========================================================
+
+  static Future<List<dynamic>> getCitizenReports(String villageId) async {
+    try {
+      final response = await _get(
+        Uri.parse('$baseUrl/community/$villageId/reports'),
+        headers: await _getHeaders(),
+      );
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data['success'] == true && data['data'] is List) {
+          return data['data'] as List<dynamic>;
+        }
+      }
+      return [];
+    } catch (e) {
+      debugPrint('Error getCitizenReports: $e');
+      return [];
+    }
+  }
+
+  static Future<bool> createCitizenReport(
+    String villageId,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final response = await _post(
+        Uri.parse('$baseUrl/community/$villageId/reports'),
+        headers: await _getHeaders(),
+        body: json.encode(payload),
+      );
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      debugPrint('Error createCitizenReport: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> updateCitizenReportStatus(
+    String id,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final response = await _put(
+        Uri.parse('$baseUrl/community/reports/$id/status'),
+        headers: await _getHeaders(),
+        body: json.encode(payload),
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('Error updateCitizenReportStatus: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> deleteCitizenReport(String id) async {
+    try {
+      final response = await _delete(
+        Uri.parse('$baseUrl/community/reports/$id'),
+        headers: await _getHeaders(),
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('Error deleteCitizenReport: $e');
+      return false;
+    }
+  }
+
+  static Future<List<dynamic>> getLetterRequests(String villageId) async {
+    try {
+      final response = await _get(
+        Uri.parse('$baseUrl/community/$villageId/letters'),
+        headers: await _getHeaders(),
+      );
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data['success'] == true && data['data'] is List) {
+          return data['data'] as List<dynamic>;
+        }
+      }
+      return [];
+    } catch (e) {
+      debugPrint('Error getLetterRequests: $e');
+      return [];
+    }
+  }
+
+  static Future<bool> createLetterRequest(
+    String villageId,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final response = await _post(
+        Uri.parse('$baseUrl/community/$villageId/letters'),
+        headers: await _getHeaders(),
+        body: json.encode(payload),
+      );
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      debugPrint('Error createLetterRequest: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> updateLetterRequestStatus(
+    String id,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final response = await _put(
+        Uri.parse('$baseUrl/community/letters/$id/status'),
+        headers: await _getHeaders(),
+        body: json.encode(payload),
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('Error updateLetterRequestStatus: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> deleteLetterRequest(String id) async {
+    try {
+      final response = await _delete(
+        Uri.parse('$baseUrl/community/letters/$id'),
+        headers: await _getHeaders(),
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('Error deleteLetterRequest: $e');
+      return false;
+    }
+  }
+
+  // ==========================================================
+  // IZIN / TUKAR JADWAL RONDA (FASE 3)
+  // ==========================================================
+
+  static Future<List<dynamic>> getScheduleSwaps(String villageId) async {
+    try {
+      final response = await _get(
+        Uri.parse('$baseUrl/community/$villageId/schedule-swaps'),
+        headers: await _getHeaders(),
+      );
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        if (data['success'] == true && data['data'] is List) {
+          return data['data'] as List<dynamic>;
+        }
+      }
+      return [];
+    } catch (e) {
+      debugPrint('Error getScheduleSwaps: $e');
+      return [];
+    }
+  }
+
+  static Future<bool> createScheduleSwap(
+    String villageId,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final response = await _post(
+        Uri.parse('$baseUrl/community/$villageId/schedule-swaps'),
+        headers: await _getHeaders(),
+        body: json.encode(payload),
+      );
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      debugPrint('Error createScheduleSwap: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> updateScheduleSwapStatus(
+    String id,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final response = await _put(
+        Uri.parse('$baseUrl/community/schedule-swaps/$id/status'),
+        headers: await _getHeaders(),
+        body: json.encode(payload),
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('Error updateScheduleSwapStatus: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> deleteScheduleSwap(String id) async {
+    try {
+      final response = await _delete(
+        Uri.parse('$baseUrl/community/schedule-swaps/$id'),
+        headers: await _getHeaders(),
+      );
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('Error deleteScheduleSwap: $e');
+      return false;
+    }
+  }
 }

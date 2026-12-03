@@ -3,6 +3,7 @@ import '../widgets/custom_gradient_app_bar.dart';
 import 'package:jimpitan/utils/app_theme.dart';
 import 'unscanned_residents_page.dart';
 import 'scan_ranking_page.dart';
+import 'package:jimpitan/widgets/monthly_cashflow_chart.dart';
 
 class ReportsPage extends StatefulWidget {
   final String villageId;
@@ -124,6 +125,9 @@ class _ReportsPageState extends State<ReportsPage> {
                 childCount: _reportOptions.length,
               ),
             ),
+          ),
+          SliverToBoxAdapter(
+            child: MonthlyCashflowChart(villageId: widget.villageId),
           ),
           const SliverPadding(padding: EdgeInsets.only(bottom: 32)),
         ],

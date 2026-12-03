@@ -14,6 +14,8 @@ import 'dart:typed_data';
 import 'dart:ui';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:jimpitan/utils/custom_toast.dart';
+import 'package:jimpitan/utils/offline_scan_queue.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 class ScanPage extends StatefulWidget {
@@ -49,10 +51,16 @@ class _ScanPageState extends State<ScanPage> {
   List<dynamic> _todayScans = [];
   bool _isLoadingScans = true;
 
+  // Mode Offline Antrean Scan & Mode Malam (Low-Glare)
+  List<Map<String, dynamic>> _pendingOfflineScans = [];
+  bool _isSyncingOffline = false;
+  bool _nightMode = false;
+
   @override
   void initState() {
     super.initState();
     WakelockPlus.enable();
+    _initOfflineAndNightMode();
     _loadScans();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (mounted) {
@@ -65,8 +73,85 @@ class _ScanPageState extends State<ScanPage> {
     _syncTimer = Timer.periodic(const Duration(seconds: 3), (timer) {
       if (mounted) {
         _loadScansSilent();
+        if (_pendingOfflineScans.isNotEmpty && !_isSyncingOffline) {
+          _syncOfflineQueue(silent: true);
+        }
       }
     });
+  }
+
+  Future<void> _initOfflineAndNightMode() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final isNight = prefs.getBool('scan_night_mode') ?? false;
+      final pending = await OfflineScanQueue.getPending(widget.villageId);
+      if (mounted) {
+        setState(() {
+          _nightMode = isNight;
+          _pendingOfflineScans = pending;
+        });
+      }
+      if (pending.isNotEmpty) {
+        await _syncOfflineQueue(silent: true);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _toggleNightMode() async {
+    final next = !_nightMode;
+    setState(() => _nightMode = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('scan_night_mode', next);
+    } catch (_) {}
+    if (mounted) {
+      CustomToast.show(
+        context,
+        next ? 'Mode Malam aktif (layar lebih redup untuk ronda).' : 'Mode Normal aktif.',
+      );
+    }
+  }
+
+  Future<void> _syncOfflineQueue({bool silent = false}) async {
+    if (_isSyncingOffline) return;
+    _isSyncingOffline = true;
+    try {
+      final res = await OfflineScanQueue.syncPending(widget.villageId);
+      final synced = res['synced'] ?? 0;
+      final remaining = res['remaining'] ?? 0;
+      final latestPending = await OfflineScanQueue.getPending(widget.villageId);
+      if (mounted) {
+        setState(() => _pendingOfflineScans = latestPending);
+        if (synced > 0) {
+          CustomToast.show(
+            context,
+            '$synced scan offline berhasil disinkronkan ke server!',
+            type: ToastType.success,
+          );
+          _loadScansSilent();
+        } else if (!silent && remaining > 0) {
+          CustomToast.show(
+            context,
+            'Masih belum tersambung ke server ($remaining scan tetap aman di antrean offline).',
+            type: ToastType.warning,
+          );
+        }
+      }
+    } finally {
+      _isSyncingOffline = false;
+    }
+  }
+
+  List<dynamic> _mergeWithPending(List<dynamic> serverDocs) {
+    if (_pendingOfflineScans.isEmpty) return serverDocs;
+    final serverIds = serverDocs
+        .map((d) => (d is Map ? d['id']?.toString() : null) ?? '')
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final uniquePending = _pendingOfflineScans
+        .where((p) => !serverIds.contains(p['id']?.toString() ?? ''))
+        .toList();
+    return [...uniquePending, ...serverDocs];
   }
 
   Future<void> _loadScans() async {
@@ -86,6 +171,15 @@ class _ScanPageState extends State<ScanPage> {
       final histories = results[0];
       _cachedUsers = results[1];
       _cachedTariffs = results[2];
+
+      // Simpan cache ringan untuk dipakai saat scan di area sinyal lemah/offline
+      if (_cachedUsers != null && _cachedUsers!.isNotEmpty) {
+        OfflineScanQueue.saveOfflineLookupCache(
+          widget.villageId,
+          _cachedUsers!,
+          _cachedTariffs ?? [],
+        );
+      }
 
       final todayStart = DateTime(
         _currentTime.year,
@@ -108,13 +202,19 @@ class _ScanPageState extends State<ScanPage> {
 
       if (mounted) {
         setState(() {
-          _todayScans = todayDocs;
+          _todayScans = _mergeWithPending(todayDocs);
           _isLoadingScans = false;
         });
       }
     } catch (e) {
+      // Fallback ke cache lokal agar tetap bisa scan QR saat offline
+      _cachedUsers ??= await OfflineScanQueue.loadCachedUsers(widget.villageId);
+      _cachedTariffs ??= await OfflineScanQueue.loadCachedTariffs(widget.villageId);
+      final pending = await OfflineScanQueue.getPending(widget.villageId);
       if (mounted) {
         setState(() {
+          _pendingOfflineScans = pending;
+          _todayScans = _mergeWithPending(_todayScans);
           _isLoadingScans = false;
         });
       }
@@ -158,7 +258,7 @@ class _ScanPageState extends State<ScanPage> {
 
       if (mounted) {
         setState(() {
-          _todayScans = todayDocs;
+          _todayScans = _mergeWithPending(todayDocs);
         });
       }
     } catch (_) {}
@@ -380,19 +480,34 @@ class _ScanPageState extends State<ScanPage> {
         _todayScans = [optimisticDoc, ..._todayScans];
       });
 
-      // 5. Simpan ke database di background secara Asinkron (tanpa memblokir UI/notifikasi)
-      ApiService.createJimpitanHistory(optimisticDoc).then((success) {
-        if (!success && mounted) {
-          setState(() {
-            _todayScans.removeWhere(
-              (item) => item['id'] == optimisticDoc['id'],
+      // 5. Simpan ke database di background secara Asinkron; jika offline/gagal, simpan ke antrean offline
+      ApiService.createJimpitanHistory(optimisticDoc).then((success) async {
+        if (!success) {
+          await OfflineScanQueue.enqueue(widget.villageId, optimisticDoc);
+          final updatedPending = await OfflineScanQueue.getPending(widget.villageId);
+          if (mounted) {
+            setState(() {
+              _pendingOfflineScans = updatedPending;
+              final idx = _todayScans.indexWhere(
+                (item) => item['id'] == optimisticDoc['id'],
+              );
+              if (idx != -1 && _todayScans[idx] is Map) {
+                _todayScans[idx] = {
+                  ...Map<String, dynamic>.from(_todayScans[idx] as Map),
+                  'isPendingOffline': true,
+                };
+              }
+            });
+            CustomToast.show(
+              context,
+              'Sinyal lemah: scan $name aman tersimpan di antrean offline.',
+              type: ToastType.warning,
             );
-          });
-          CustomToast.show(
-            context,
-            'Peringatan: Gagal menyimpan $name ke server, coba scan ulang.',
-          );
+          }
         } else {
+          if (_pendingOfflineScans.isNotEmpty) {
+            _syncOfflineQueue(silent: true);
+          }
           _loadScansSilent();
         }
       });
@@ -878,11 +993,66 @@ class _ScanPageState extends State<ScanPage> {
             statusBarBrightness: Brightness.dark,
           ),
           child: Scaffold(
-            backgroundColor: const Color(0xFF1A1A2E),
+            backgroundColor: _nightMode
+                ? const Color(0xFF05070B)
+                : const Color(0xFF1A1A2E),
             body: Column(
               children: [
                 // ── Header Gradasi & Lengkungan Sesuai Tema Halaman Utama ──
-                _buildHeader(context),
+                _nightMode
+                    ? Opacity(opacity: 0.72, child: _buildHeader(context))
+                    : _buildHeader(context),
+
+                // ── Banner Antrean Offline (muncul otomatis jika ada scan menunggu sinyal) ──
+                if (_pendingOfflineScans.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+                    child: InkWell(
+                      onTap: () => _syncOfflineQueue(silent: false),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.amber.shade900.withValues(alpha: 0.9),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.amberAccent.withValues(alpha: 0.5),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.cloud_off_rounded,
+                              color: Colors.amberAccent,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '${_pendingOfflineScans.length} scan offline menunggu sinyal',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const Text(
+                              'Sinkronkan',
+                              style: TextStyle(
+                                color: Colors.amberAccent,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
 
                 // ── Area Kartu Kamera Scanner ──
                 Expanded(
@@ -1004,6 +1174,42 @@ class _ScanPageState extends State<ScanPage> {
                                         ],
                                       );
                                     },
+                                  ),
+                                ),
+
+                                // 3a. Tombol Mode Malam (redupkan layar saat ronda malam) di pojok kiri atas preview
+                                Positioned(
+                                  top: 16,
+                                  left: 16,
+                                  child: Tooltip(
+                                    message: _nightMode
+                                        ? 'Matikan Mode Malam'
+                                        : 'Aktifkan Mode Malam (Redup)',
+                                    child: ClipOval(
+                                      child: Container(
+                                        padding: const EdgeInsets.all(2),
+                                        decoration: BoxDecoration(
+                                          color: _nightMode
+                                              ? Colors.indigo.shade900
+                                              : const Color(0xFF1A1A2E),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: IconButton(
+                                          padding: const EdgeInsets.all(8),
+                                          constraints: const BoxConstraints(),
+                                          icon: Icon(
+                                            _nightMode
+                                                ? Icons.nightlight_round
+                                                : Icons.dark_mode_outlined,
+                                            color: _nightMode
+                                                ? Colors.amberAccent
+                                                : Colors.white70,
+                                          ),
+                                          iconSize: 21.0,
+                                          onPressed: _toggleNightMode,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
 

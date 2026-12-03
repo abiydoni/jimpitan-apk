@@ -143,6 +143,12 @@ final List<AppMenuItem> appMenus = [
     defaultRoles: ['SUPER_ADMIN', 'ADMIN_DESA', 'WARGA'],
   ),
   AppMenuItem(
+    id: 'citizen_services',
+    icon: Icons.assignment,
+    label: "Layanan Warga",
+    defaultRoles: ['SUPER_ADMIN', 'ADMIN_DESA', 'WARGA'],
+  ),
+  AppMenuItem(
     id: 'iuran',
     icon: Icons.account_balance_wallet,
     label: "Iuran Warga",

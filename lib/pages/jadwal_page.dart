@@ -7,6 +7,7 @@ import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'dart:math' as math;
 import 'package:jimpitan/main.dart'; // import routeObserver
 import 'package:jimpitan/utils/custom_toast.dart';
+import 'package:jimpitan/widgets/schedule_swap_sheet.dart';
 
 class JadwalPage extends StatefulWidget {
   final String villageId;
@@ -280,6 +281,20 @@ class _JadwalPageState extends State<JadwalPage> with RouteAware {
         titleText: 'Jadwal Jaga Warga',
         actions: [
           IconButton(
+            icon: const Icon(Icons.swap_horiz_rounded),
+            onPressed: () async {
+              final users = await _usersFuture;
+              if (!context.mounted) return;
+              showScheduleSwapSheet(
+                context: context,
+                villageId: widget.villageId,
+                canManage: _canEdit,
+                activeUsers: users,
+              );
+            },
+            tooltip: 'Izin / Tukar Jadwal Ronda',
+          ),
+          IconButton(
             icon: const Icon(Icons.share_rounded),
             onPressed: _shareSchedulePdf,
             tooltip: 'Bagikan PDF Jadwal',
@@ -289,7 +304,7 @@ class _JadwalPageState extends State<JadwalPage> with RouteAware {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.all(16.0),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
             child: TextField(
               decoration: InputDecoration(
                 hintText: 'Cari NIK atau Nama...',
@@ -309,6 +324,47 @@ class _JadwalPageState extends State<JadwalPage> with RouteAware {
                   _searchQuery = val.toLowerCase();
                 });
               },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: InkWell(
+              onTap: () async {
+                final users = await _usersFuture;
+                if (!context.mounted) return;
+                showScheduleSwapSheet(
+                  context: context,
+                  villageId: widget.villageId,
+                  canManage: _canEdit,
+                  activeUsers: users,
+                );
+              },
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEEF2FF),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFC7D2FE)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.swap_horiz_rounded, color: Color(0xFF4F46E5), size: 20),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Berhalangan jaga? Ajukan Izin / Tukar Jadwal Ronda',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF3730A3),
+                        ),
+                      ),
+                    ),
+                    Icon(Icons.chevron_right_rounded, color: Color(0xFF4F46E5), size: 20),
+                  ],
+                ),
+              ),
             ),
           ),
           Expanded(
